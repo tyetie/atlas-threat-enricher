@@ -1,0 +1,15 @@
+Dec 18 01:10:02 dnsmasq[1042]: query[A] updates.example.org from 192.168.1.45
+Dec 18 01:10:02 dnsmasq[1042]: forwarded updates.example.org to 198.51.100.10
+Dec 18 01:10:02 dnsmasq[1042]: reply updates.example.org is 203.0.113.15
+Dec 18 01:11:15 dnsmasq[1042]: query[A] telemetry.bad-example.invalid from 10.0.0.24
+Dec 18 01:11:15 dnsmasq[1042]: gravity blocked telemetry.bad-example.invalid is 0.0.0.0
+Dec 18 01:12:41 dnsmasq[1042]: query[A] c2-beacon.example.net from 192.168.1.88
+Dec 18 01:12:41 dnsmasq[1042]: reply c2-beacon.example.net is 198.51.100.42
+Dec 18 01:13:09 dnsmasq[1042]: query[A] nas.home.arpa from 100.64.0.12
+Dec 18 01:13:09 dnsmasq[1042]: config nas.home.arpa is 192.168.1.10
+Dec 18 01:14:22 dnsmasq[1042]: query[A] scanner-node.example.com from 172.16.4.18
+Dec 18 01:14:22 dnsmasq[1042]: reply scanner-node.example.com is 203.0.113.77
+Dec 18 01:15:30 dnsmasq[1042]: query[A] status.example.org from 192.168.1.45
+Dec 18 01:15:30 dnsmasq[1042]: cached status.example.org is 198.51.100.88
+Dec 18 01:16:04 dnsmasq[1042]: query[A] portal.example.invalid from 192.168.1.99
+Dec 18 01:16:04 dnsmasq[1042]: reply portal.example.invalid is 192.0.2.201

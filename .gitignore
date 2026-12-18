@@ -1,0 +1,17 @@
+# Secrets & Environment
+.env
+*.env
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Local Cache & Sample Logs
+cache.db
+*.sqlite3
+*.log
+!sample_logs/*.log
