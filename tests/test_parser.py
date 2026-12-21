@@ -6,6 +6,7 @@ import pytest
 
 from src.parser import (
     count_ip_hits,
+    count_ip_hits_from_offset,
     extract_ips_from_file,
     extract_ips_from_lines,
     is_public_ipv4,
@@ -112,3 +113,85 @@ def test_sample_logs_extract_expected_demo_ips() -> None:
         "198.51.100.88",
         "192.0.2.201",
     ]
+
+
+def test_count_ip_hits_from_offset_reads_only_new_lines(tmp_path: Path) -> None:
+    log_file = tmp_path / "ufw.log"
+    line1 = "Dec 18 01:00:01 fw kernel: [UFW BLOCK] IN=eth0 SRC=198.51.100.42 DST=192.0.2.1\n"
+    line2 = "Dec 18 01:05:01 fw kernel: [UFW BLOCK] IN=eth0 SRC=203.0.113.77 DST=192.0.2.1\n"
+    log_file.write_text(line1, encoding="utf-8")
+
+    hits1, inode1, offset1, reset1 = count_ip_hits_from_offset(
+        log_file, allow_documentation_ips=True
+    )
+    assert hits1 == {"198.51.100.42": 1}
+    assert reset1 is False
+    assert offset1 == len(line1.encode("utf-8"))
+
+    # No new bytes -> empty result, same offset
+    hits_empty, inode_empty, offset_empty, reset_empty = count_ip_hits_from_offset(
+        log_file,
+        allow_documentation_ips=True,
+        saved_inode=inode1,
+        saved_offset=offset1,
+    )
+    assert hits_empty == {}
+    assert inode_empty == inode1
+    assert offset_empty == offset1
+    assert reset_empty is False
+
+    # Append new line -> only new IP is returned
+    with log_file.open("a", encoding="utf-8") as handle:
+        handle.write(line2)
+
+    hits2, inode2, offset2, reset2 = count_ip_hits_from_offset(
+        log_file,
+        allow_documentation_ips=True,
+        saved_inode=inode1,
+        saved_offset=offset1,
+    )
+    assert hits2 == {"203.0.113.77": 1}
+    assert inode2 == inode1
+    assert offset2 == len((line1 + line2).encode("utf-8"))
+    assert reset2 is False
+
+
+def test_count_ip_hits_from_offset_resets_on_truncation_and_inode_change(tmp_path: Path) -> None:
+    log_file = tmp_path / "ufw.log"
+    initial = (
+        "Dec 18 01:00:01 fw kernel: [UFW BLOCK] IN=eth0 SRC=198.51.100.42 DST=192.0.2.1\n"
+        "Dec 18 01:00:02 fw kernel: [UFW BLOCK] IN=eth0 SRC=198.51.100.88 DST=192.0.2.1\n"
+    )
+    rotated = "Dec 18 02:00:01 fw kernel: [UFW BLOCK] IN=eth0 SRC=192.0.2.201 DST=192.0.2.1\n"
+    log_file.write_text(initial, encoding="utf-8")
+
+    _, inode1, offset1, _ = count_ip_hits_from_offset(log_file, allow_documentation_ips=True)
+
+    # Simulate copytruncate (smaller file, same inode)
+    log_file.write_text(rotated, encoding="utf-8")
+    hits_trunc, _, offset_trunc, reset_trunc = count_ip_hits_from_offset(
+        log_file,
+        allow_documentation_ips=True,
+        saved_inode=inode1,
+        saved_offset=offset1,
+    )
+    assert hits_trunc == {"192.0.2.201": 1}
+    assert reset_trunc is True
+    assert offset_trunc == len(rotated.encode("utf-8"))
+
+    # Simulate rename/recreate (different inode even if file is larger than saved_offset)
+    hits_ino, _, _, reset_ino = count_ip_hits_from_offset(
+        log_file,
+        allow_documentation_ips=True,
+        saved_inode=inode1 + 999999,
+        saved_offset=10,
+    )
+    assert hits_ino == {"192.0.2.201": 1}
+    assert reset_ino is True
+
+
+def test_count_ip_hits_from_offset_rejects_invalid_log_type(tmp_path: Path) -> None:
+    log_file = tmp_path / "ufw.log"
+    log_file.write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="Unsupported log_type"):
+        count_ip_hits_from_offset(log_file, log_type="syslog")

@@ -45,6 +45,16 @@ class ThreatCache:
                 )
                 """
             )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS log_offsets (
+                    log_path TEXT PRIMARY KEY,
+                    inode INTEGER NOT NULL,
+                    byte_offset INTEGER NOT NULL,
+                    updated_at REAL NOT NULL
+                )
+                """
+            )
 
     def get(self, ip: str, now: float | None = None) -> dict[str, Any] | None:
         """Return a cached enrichment dict if present and younger than TTL, else None."""
@@ -109,6 +119,86 @@ class ThreatCache:
                     raw_json,
                     timestamp,
                 ),
+            )
+
+    def get_recent_ips(
+        self,
+        hours: float = 24.0,
+        now: float | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return all unique cached IP records seen within the last ``hours`` hours."""
+        if hours <= 0:
+            raise ValueError("hours must be greater than 0.")
+        current_time = time.time() if now is None else now
+        cutoff = current_time - (hours * 3600.0)
+        rows = self._conn.execute(
+            """
+            SELECT ip, abuse_confidence_score, isp, country_code, total_reports,
+                   domain, usage_type, queried_at
+            FROM ip_cache
+            WHERE queried_at >= ?
+            ORDER BY abuse_confidence_score DESC, ip ASC
+            """,
+            (cutoff,),
+        ).fetchall()
+
+        return [
+            {
+                "ip": row["ip"],
+                "abuse_confidence_score": int(row["abuse_confidence_score"]),
+                "isp": row["isp"],
+                "country_code": row["country_code"],
+                "total_reports": int(row["total_reports"]),
+                "domain": row["domain"],
+                "usage_type": row["usage_type"],
+                "queried_at": float(row["queried_at"]),
+            }
+            for row in rows
+        ]
+
+    def get_log_offset(self, log_path: str | Path) -> dict[str, Any] | None:
+        """Return saved inode and byte offset for ``log_path``, or None if untracked."""
+        canonical = str(Path(log_path).resolve())
+        row = self._conn.execute(
+            """
+            SELECT log_path, inode, byte_offset, updated_at
+            FROM log_offsets
+            WHERE log_path = ?
+            """,
+            (canonical,),
+        ).fetchone()
+        if row is None:
+            return None
+        return {
+            "log_path": row["log_path"],
+            "inode": int(row["inode"]),
+            "byte_offset": int(row["byte_offset"]),
+            "updated_at": float(row["updated_at"]),
+        }
+
+    def set_log_offset(
+        self,
+        log_path: str | Path,
+        inode: int,
+        byte_offset: int,
+        now: float | None = None,
+    ) -> None:
+        """Insert or update the last-read inode and byte offset for ``log_path``."""
+        if byte_offset < 0:
+            raise ValueError("byte_offset must be non-negative.")
+        canonical = str(Path(log_path).resolve())
+        timestamp = time.time() if now is None else now
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO log_offsets (log_path, inode, byte_offset, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(log_path) DO UPDATE SET
+                    inode = excluded.inode,
+                    byte_offset = excluded.byte_offset,
+                    updated_at = excluded.updated_at
+                """,
+                (canonical, int(inode), int(byte_offset), timestamp),
             )
 
     def prune_expired(self, now: float | None = None) -> int:

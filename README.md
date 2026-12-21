@@ -54,17 +54,21 @@ cp .env.example .env
 ```env
 ABUSEIPDB_API_KEY=your_abuseipdb_api_key_here
 DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN
-CONFIDENCE_THRESHOLD=50
+# Optional configuration
+HIGH_ALERT_THRESHOLD=90
+BENIGN_ISPS=The Shadowserver Foundation,Censys,Shodan
 CACHE_TTL_HOURS=24
 CACHE_DB_PATH=cache.db
 MAX_AGE_DAYS=90
 ```
 
-Run against real firewall or DNS logs (use `--dry-run` first to preview alerts in your terminal):
+Run against real firewall or DNS logs (use `--dry-run` first to preview alerts in your terminal), or run `--digest` once daily to send a 24-hour summary embed:
 
 ```bash
 python -m src.main --log-file /var/log/ufw.log --dry-run
 python -m src.main --log-file /var/log/ufw.log --threshold 75
+python -m src.main --digest --dry-run
+python -m src.main --demo --digest
 ```
 
 ### CLI Options
@@ -75,7 +79,9 @@ python -m src.main --log-file /var/log/ufw.log --threshold 75
 | `--log-type {auto,ufw,pihole}` | Log format parser (default: `auto`) |
 | `--demo` | Use offline mocked enrichment on sanitized sample logs (allows RFC 5737 TEST-NET IPs) |
 | `--dry-run` | Print formatted alerts to stdout instead of sending Discord webhooks |
-| `--threshold <0-100>` | Minimum abuse confidence score to trigger an alert (default: `CONFIDENCE_THRESHOLD` or `50`) |
+| `--threshold <0-100>` | Minimum abuse confidence score to trigger an instant alert (default: `HIGH_ALERT_THRESHOLD` or `90`) |
+| `--benign-isps <list>` | Comma-separated benign scanner ISPs logged as INFO instead of alerted (default: `The Shadowserver Foundation,Censys,Shodan`) |
+| `--digest` | Query SQLite for all unique IPs seen in the last 24 hours and send one Discord summary embed |
 | `--cache-db <path>` | SQLite cache file path (default: `cache.db`, or `:memory:` in `--demo` mode) |
 | `--cache-ttl-hours <float>` | Cache lifetime in hours (default: `CACHE_TTL_HOURS` or `24`) |
 

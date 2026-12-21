@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import os
 import re
 from collections import Counter
 from pathlib import Path
@@ -137,6 +138,56 @@ def count_ip_hits_from_file(
             log_type=log_type,
             allow_documentation_ips=allow_documentation_ips,
         )
+
+
+def count_ip_hits_from_offset(
+    log_path: str | Path,
+    log_type: str = "auto",
+    allow_documentation_ips: bool = False,
+    saved_inode: int | None = None,
+    saved_offset: int | None = None,
+) -> tuple[dict[str, int], int, int, bool]:
+    """Read only new lines from ``log_path`` starting at ``saved_offset``.
+
+    Resets the offset to 0 automatically if the file inode changes or the file
+    shrinks (indicating log rotation or truncation).
+
+    Returns:
+        Tuple of ``(ip_hits, current_inode, new_byte_offset, was_reset)``.
+    """
+    if log_type not in VALID_LOG_TYPES:
+        raise ValueError(f"Unsupported log_type '{log_type}'. Expected one of {VALID_LOG_TYPES}.")
+
+    path = Path(log_path)
+    stat_result = os.stat(path)
+    current_inode = stat_result.st_ino
+    current_size = stat_result.st_size
+
+    has_saved_state = saved_inode is not None and saved_offset is not None
+    if has_saved_state and (saved_inode != current_inode or current_size < saved_offset):
+        start_offset = 0
+        was_reset = True
+    elif has_saved_state:
+        start_offset = max(0, int(saved_offset))
+        was_reset = False
+    else:
+        start_offset = 0
+        was_reset = False
+
+    counts: Counter[str] = Counter()
+    with path.open("rb") as handle:
+        handle.seek(start_offset)
+        while True:
+            raw_line = handle.readline()
+            if not raw_line:
+                break
+            line = raw_line.decode("utf-8", errors="replace")
+            for candidate in _extract_candidates_from_line(line, log_type):
+                if is_public_ipv4(candidate, allow_documentation_ips=allow_documentation_ips):
+                    counts[candidate] += 1
+        new_offset = handle.tell()
+
+    return dict(counts), current_inode, new_offset, was_reset
 
 
 def extract_ips_from_file(
